@@ -1,5 +1,5 @@
 # Which spans in an OpenTelemetry export are decisions, and how to read them.
-tenant: smvcb
+tenant: demo-bank
 stream: lending-import
 currency: INR
 agent:

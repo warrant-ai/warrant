@@ -10,6 +10,6 @@ def agent() -> AgentInfo:
 
 @pytest.fixture
 def client(tmp_path, agent):
-    w = Warrant("lending", tenant="smvcb", store=tmp_path / "records.db", agent=agent, currency="INR", flush_interval=0.05)
+    w = Warrant("lending", tenant="demo-bank", store=tmp_path / "records.db", agent=agent, currency="INR", flush_interval=0.05)
     yield w
     w.close()

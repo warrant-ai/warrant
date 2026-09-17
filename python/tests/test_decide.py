@@ -25,7 +25,7 @@ def test_happy_path_record_has_every_section(client):
     (record,) = _records(client, "decision")
     validate(record)
     assert record["record_id"] == record_id
-    assert record["origin"] == "live" and record["tenant"] == "smvcb"
+    assert record["origin"] == "live" and record["tenant"] == "demo-bank"
     assert record["actor"] == {"name": "credit-underwriter", "version": "2.3.1", "instance": "test", "on_behalf_of": "branch:jayanagar"}
     assert record["decision"] == {
         "class": "credit.approve", "action": "approve", "subject": "LN-20431", "status": "acted",

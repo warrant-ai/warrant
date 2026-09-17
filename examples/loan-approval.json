@@ -1,7 +1,7 @@
 {
   "record_id": "01K5A3Q7Z2XV8M9N4B6C1D0E2F",
   "record_type": "decision",
-  "tenant": "smvcb",
+  "tenant": "demo-bank",
   "stream": "lending",
   "timestamp": "2026-09-16T10:42:17Z",
   "sequence": 18204,
@@ -10,7 +10,7 @@
   "actor": {
     "name": "credit-underwriter",
     "version": "2.3.1",
-    "instance": "smvcb-prod",
+    "instance": "demo-bank-prod",
     "on_behalf_of": "branch:jayanagar"
   },
   "decision": {

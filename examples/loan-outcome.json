@@ -1,7 +1,7 @@
 {
   "record_id": "01K5A3QA9B2C3D4E5F6G7H8J9K",
   "record_type": "outcome",
-  "tenant": "smvcb",
+  "tenant": "demo-bank",
   "stream": "lending",
   "timestamp": "2026-12-15T09:00:00Z",
   "sequence": 22910,

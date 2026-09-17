@@ -18,7 +18,7 @@ from warrant.collector import create_app, parse_tokens  # noqa: E402
 from warrant.sinks import HttpSink  # noqa: E402
 
 PG_DSN = os.environ.get("WARRANT_TEST_PG", "postgresql://warrant:warrant@127.0.0.1:55432/warrant")
-TOKEN = "smvcb-secret-token-0123456789"
+TOKEN = "demo-bank-secret-token-0123456789"
 
 
 def _pg_available() -> bool:
@@ -31,7 +31,7 @@ def _pg_available() -> bool:
         return False
 
 
-def _unsealed(i, tenant="smvcb", stream="lending", subject=None):
+def _unsealed(i, tenant="demo-bank", stream="lending", subject=None):
     return {
         "record_id": f"01K5TEST{i:018d}",  # deterministic per i, valid ULID alphabet
         "record_type": "decision", "tenant": tenant, "stream": stream,
@@ -78,7 +78,7 @@ def test_migrates_a_0_1_0_store(tmp_path):
     conn.close()
     # write two records through the old layout by using the new store on a fresh db, then copying rows across
     fresh = SQLiteStore(tmp_path / "fresh.db")
-    fresh.write([_unsealed(1, tenant="smvcb"), _unsealed(2, tenant="smvcb")])
+    fresh.write([_unsealed(1, tenant="demo-bank"), _unsealed(2, tenant="demo-bank")])
     rows = list(fresh.iter_records())
     fresh.close()
     conn = sqlite3.connect(path)
@@ -90,8 +90,8 @@ def test_migrates_a_0_1_0_store(tmp_path):
     conn.close()
 
     store = SQLiteStore(path)
-    store.write([_unsealed(3, tenant="smvcb")])
-    migrated = list(store.iter_records("lending", tenant="smvcb"))
+    store.write([_unsealed(3, tenant="demo-bank")])
+    migrated = list(store.iter_records("lending", tenant="demo-bank"))
     assert [r["sequence"] for r in migrated] == [1, 2, 3]
     assert migrated[2]["seal"]["prev_hash"] == migrated[1]["seal"]["hash"]
     (report,) = verify_records(migrated)
@@ -122,11 +122,11 @@ class TestPostgres:
         pg.write([_unsealed(1), _unsealed(2)])
         pg.write([_unsealed(2), _unsealed(3, tenant="other")])
         recs = list(pg.iter_records())
-        assert [(r["tenant"], r["sequence"]) for r in recs] == [("other", 1), ("smvcb", 1), ("smvcb", 2)]
-        assert recs[2]["seal"]["prev_hash"] == recs[1]["seal"]["hash"]
+        assert [(r["tenant"], r["sequence"]) for r in recs] == [("demo-bank", 1), ("demo-bank", 2), ("other", 1)]
+        assert recs[1]["seal"]["prev_hash"] == recs[0]["seal"]["hash"]
         assert all(r.ok for r in verify_records(recs))
         assert pg.count() == 3 and pg.streams() == ["lending"] and pg.get(recs[0]["record_id"]) == recs[0]
-        assert pg.find_decision("lending", "LN-2", tenant="smvcb") == recs[2]["record_id"]
+        assert pg.find_decision("lending", "LN-2", tenant="demo-bank") == recs[1]["record_id"]
         assert pg.ping()
         with psycopg.connect(PG_DSN, autocommit=True) as conn:
             with pytest.raises(psycopg.Error, match="append-only"):
@@ -142,7 +142,7 @@ class TestPostgres:
     def test_blobs_outcomes_and_concurrent_writers(self, pg):
         from warrant.pg import PostgresStore
 
-        with Warrant("lending", tenant="smvcb", store=PG_DSN, agent=AgentInfo("a", "1"), capture_inputs=True, capture_evidence=True, flush_interval=0.02) as w:
+        with Warrant("lending", tenant="demo-bank", store=PG_DSN, agent=AgentInfo("a", "1"), capture_inputs=True, capture_evidence=True, flush_interval=0.02) as w:
             with w.decide("credit.approve", subject="LN-1") as d:
                 d.check(amount=1)
                 d.tool("bureau", lambda: {"score": 700})
@@ -164,7 +164,7 @@ class TestPostgres:
             t.start()
         for t in threads:
             t.join()
-        recs = list(pg.iter_records("lending", tenant="smvcb"))
+        recs = list(pg.iter_records("lending", tenant="demo-bank"))
         assert [r["sequence"] for r in recs] == list(range(1, 83))
         (report,) = verify_records(recs)
         assert report.ok, report.errors
@@ -174,7 +174,7 @@ class TestPostgres:
 
 
 def test_parse_tokens():
-    assert parse_tokens("smvcb:" + TOKEN + ", abg:abg-token-abcdefghijklmnop") == {TOKEN: "smvcb", "abg-token-abcdefghijklmnop": "abg"}
+    assert parse_tokens("demo-bank:" + TOKEN + ", other-co:other-co-token-abcdefghijklmnop") == {TOKEN: "demo-bank", "other-co-token-abcdefghijklmnop": "other-co"}
     assert parse_tokens("") == {}
     with pytest.raises(ValueError, match="tenant:token"):
         parse_tokens("nocolon")
@@ -185,7 +185,7 @@ def test_parse_tokens():
 @pytest.fixture
 def collector(tmp_path):
     store = SQLiteStore(tmp_path / "c.db")
-    app = create_app(store, tokens={TOKEN: "smvcb"})
+    app = create_app(store, tokens={TOKEN: "demo-bank"})
     client = TestClient(app)
     yield client, store
     store.close()
@@ -214,7 +214,7 @@ def test_collector_rejections(collector):
     client, _ = collector
     assert _post(client, [_unsealed(1)], token=None).status_code == 401
     assert _post(client, [_unsealed(1)], token="wrong-token-abcdefghijklmnop").status_code == 401
-    r = _post(client, [_unsealed(1, tenant="abg")])
+    r = _post(client, [_unsealed(1, tenant="other-co")])
     assert r.status_code == 403 and "tenant" in r.json()["problems"][0]["error"]
     bad = _unsealed(1)
     del bad["decision"]
@@ -240,7 +240,7 @@ def test_collector_reports_store_outage(tmp_path):
         def ping(self):
             return False
 
-    client = TestClient(create_app(Down(), tokens={TOKEN: "smvcb"}))
+    client = TestClient(create_app(Down(), tokens={TOKEN: "demo-bank"}))
     assert client.get("/readyz").status_code == 503
     assert _post(client, [_unsealed(1)]).status_code == 503
     with pytest.raises(ValueError, match="no tokens"):
@@ -258,7 +258,7 @@ def live_collector(tmp_path):
     import uvicorn
 
     store = SQLiteStore(tmp_path / "live.db")
-    app = create_app(store, tokens={TOKEN: "smvcb"})
+    app = create_app(store, tokens={TOKEN: "demo-bank"})
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -274,7 +274,7 @@ def live_collector(tmp_path):
 
 def test_sdk_to_collector_end_to_end(live_collector, tmp_path):
     url, store = live_collector
-    with Warrant("lending", tenant="smvcb", store=url, token=TOKEN, agent=AgentInfo("credit-underwriter", "2.3.1"), spill_dir=tmp_path / "spill", flush_interval=0.02) as w:
+    with Warrant("lending", tenant="demo-bank", store=url, token=TOKEN, agent=AgentInfo("credit-underwriter", "2.3.1"), spill_dir=tmp_path / "spill", flush_interval=0.02) as w:
         assert w.store is None
         for i in range(250):  # more than one batch, and big enough to gzip
             with w.decide("credit.approve", subject=f"LN-{i}") as d:
@@ -299,7 +299,7 @@ def test_http_sink_error_classes(live_collector, tmp_path):
         sink.write([_unsealed(1)])
     sink = HttpSink(url, TOKEN)
     with pytest.raises(PermanentSinkError, match="tenant"):
-        sink.write([_unsealed(1, tenant="abg")])
+        sink.write([_unsealed(1, tenant="other-co")])
     dead = HttpSink(f"http://127.0.0.1:{_free_port()}", TOKEN, timeout=1)
     with pytest.raises(SinkError, match="unreachable"):
         dead.write([_unsealed(1)])
@@ -310,7 +310,7 @@ def test_http_sink_error_classes(live_collector, tmp_path):
 def test_sdk_spills_when_collector_is_down_and_recovers(tmp_path):
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
-    w = Warrant("lending", tenant="smvcb", store=url, token=TOKEN, agent=AgentInfo("a", "1"), spill_dir=tmp_path / "spill", flush_interval=0.02)
+    w = Warrant("lending", tenant="demo-bank", store=url, token=TOKEN, agent=AgentInfo("a", "1"), spill_dir=tmp_path / "spill", flush_interval=0.02)
     with w.decide("credit.approve", subject="LN-1") as d:
         d.act("approve")
     assert w.flush(timeout=10)
@@ -318,7 +318,7 @@ def test_sdk_spills_when_collector_is_down_and_recovers(tmp_path):
     import uvicorn
 
     store = SQLiteStore(tmp_path / "late.db")
-    server = uvicorn.Server(uvicorn.Config(create_app(store, tokens={TOKEN: "smvcb"}), host="127.0.0.1", port=port, log_level="error"))
+    server = uvicorn.Server(uvicorn.Config(create_app(store, tokens={TOKEN: "demo-bank"}), host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 15

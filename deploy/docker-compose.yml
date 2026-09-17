@@ -1,5 +1,5 @@
 # Self-hosted Warrant: PostgreSQL plus one collector.
-#   WARRANT_COLLECTOR_TOKENS="smvcb:<at least 16 chars>" docker compose -f deploy/docker-compose.yml up
+#   WARRANT_COLLECTOR_TOKENS="demo-bank:<at least 16 chars>" docker compose -f deploy/docker-compose.yml up
 services:
   postgres:
     image: postgres:17-alpine

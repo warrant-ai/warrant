@@ -9,7 +9,7 @@ fell outside mandate.
 
 Taxonomy (YAML or JSON)::
 
-    tenant: smvcb
+    tenant: demo-bank
     stream: lending-import
     currency: INR
     agent: {name_attr: service.name, version_attr: service.version, name: underwriter, version: "0"}

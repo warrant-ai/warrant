@@ -179,11 +179,11 @@ For a shared, self-hosted store, run the collector in front of PostgreSQL and po
 
 ```
 pip install "warrantai[collector]"
-warrant collector --store postgresql://warrant:...@db:5432/warrant --listen 0.0.0.0:8787 --token smvcb:<at least 16 chars>
+warrant collector --store postgresql://warrant:...@db:5432/warrant --listen 0.0.0.0:8787 --token demo-bank:<at least 16 chars>
 ```
 
 ```python
-w = Warrant(stream="lending", tenant="smvcb", store="https://collector.example.internal", token=os.environ["WARRANT_TOKEN"], ...)
+w = Warrant(stream="lending", tenant="demo-bank", store="https://collector.example.internal", token=os.environ["WARRANT_TOKEN"], ...)
 ```
 
 Records are batched, gzip-compressed and sent asynchronously; if the collector is down they spill to disk and are retried. A bearer token belongs to one tenant, and a batch may only carry that tenant's records. `warrant export`, `warrant set create` and `warrant import` accept a `postgresql://` URL wherever they accept a store path. `deploy/docker-compose.yml` starts PostgreSQL and one collector; `deploy/Dockerfile` builds the collector image.
