@@ -1,0 +1,87 @@
+{
+  "$schema": "https://aifoundryventures.com/schemas/foundry-sdlc/policy-v1.json",
+  "version": 1,
+  "engagement": {
+    "client": "Warrant",
+    "project": "warrant",
+    "contractType": null,
+    "costCenter": null
+  },
+  "guards": {
+    "bash": {
+      "rules": {
+        "no-verify": "deny",
+        "force-push-protected": "deny",
+        "direct-push-protected": "off",
+        "pipe-to-shell": "ask",
+        "destructive-rm": "deny",
+        "git-discard-all": "ask",
+        "secret-file-read": "ask",
+        "db-destructive": "ask",
+        "infra-destructive": "ask",
+        "publish-artifact": "ask",
+        "policy-tamper": "deny"
+      },
+      "protectedBranches": [
+        "main",
+        "master",
+        "production",
+        "release/*"
+      ],
+      "extraRules": []
+    },
+    "write": {
+      "rules": {
+        "protected-path": "deny",
+        "secret-in-content": "deny",
+        "quality-config": "ask",
+        "outside-project": "ask",
+        "harness-config": "ask"
+      },
+      "protectedPaths": [
+        ".sdlc/policy.json",
+        ".sdlc/ledger/**"
+      ]
+    }
+  },
+  "gates": {
+    "stop": "remind"
+  },
+  "verify": {
+    "commands": null,
+    "timeoutSec": 900
+  },
+  "audit": {
+    "enabled": "auto",
+    "commands": "redacted",
+    "stageTelemetry": true
+  },
+  "review": {
+    "crossModel": "required",
+    "codexModel": "gpt-6.3-astra",
+    "codexEffort": "high",
+    "maxRounds": 2
+  },
+  "advisory": {
+    "enabled": true,
+    "required": false,
+    "timeoutSec": 600,
+    "grok": {
+      "enabled": true,
+      "model": "grok-4.7",
+      "effort": "high",
+      "transport": "auto",
+      "triggers": [
+        "requirements",
+        "design",
+        "drift",
+        "tiebreak"
+      ]
+    },
+    "codex": {
+      "enabled": true,
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    }
+  }
+}

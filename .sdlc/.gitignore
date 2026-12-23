@@ -1,0 +1,8 @@
+# Foundry SDLC runtime data.
+# Commit policy.json and work/ (delivery artifacts).
+# state/ is per-developer scratch. evidence/ and ledger/ are ignored by default;
+# remove those lines if your engagement requires them in version control, or
+# ship them with `sdlc ledger export` / `sdlc audit` instead.
+state/
+evidence/
+ledger/
