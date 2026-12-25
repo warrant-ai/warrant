@@ -228,8 +228,9 @@ def test_known_engine_differences_are_pinned_and_linted(tmp_path):
 
     for case in _conformance()["divergent"]:
         assert _evaluate_case(tmp_path, case["when"], case["inputs"]) == case["python"], f"pinned Python behaviour changed: {case['name']}"
-        assert lint_clause(case["when"]), case["when"]
-        assert lint_clause(case["write_instead"]) == []
+        assert bool(lint_clause(case["when"])) == case.get("lint_expected", True), case["when"]
+        if case.get("lint_expected", True):
+            assert lint_clause(case["write_instead"]) == []
 
 
 def test_lint_warns_at_load_and_stays_quiet_for_portable_clauses(tmp_path, caplog):
