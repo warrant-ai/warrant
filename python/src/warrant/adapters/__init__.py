@@ -7,8 +7,8 @@ read a decision out of each call::
 
     decisions = {"approve_loan": ToolDecision("credit.approve", subject="loan_id", action="approve")}
 
-``warrant.adapters.claude_agent``, ``warrant.adapters.langgraph`` and ``warrant.adapters.temporal``
-take that mapping.
+``warrant.adapters.claude_agent``, ``warrant.adapters.langgraph``, ``warrant.adapters.openai_agents``
+and ``warrant.adapters.temporal`` take that mapping.
 
 A model that answers typed questions crosses a different boundary: :class:`DecisionModel` in
 ``warrant.adapters.base``, with ``warrant.adapters.jev`` as its first implementation. Nothing above

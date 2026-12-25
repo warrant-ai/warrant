@@ -541,6 +541,24 @@ tools = ToolNode([approve_loan, bureau_pull], wrap_tool_call=guard.wrap, awrap_t
 
 With `on_escalate="interrupt"` an escalation pauses the graph with LangGraph's `interrupt()`. Nothing runs and nothing is recorded while it waits. Resume with `Command(resume={"approve": True, "reviewer": "asha@bank.example"})`: the tool runs, and the reviewer's verdict is appended as its own sealed record. The default, `"block"`, returns an error message to the model and records the decision as withheld. Evidence is collected per `thread_id`, and only when there is one, so one customer's lookups can never land on another's decision.
 
+**OpenAI Agents SDK** (`pip install "warrantai[openai-agents,policy]"`):
+
+```python
+from agents import Agent
+from warrant.adapters.openai_agents import WarrantToolGuard
+
+guard = WarrantToolGuard(w, decisions)
+
+@guard.tool
+async def approve_loan(loan_id: str, amount: int, bureau_score: int, foir: float) -> str:
+    """Approve a loan."""
+    return await bank.approve(loan_id, amount)
+
+agent = Agent(name="lending", tools=[approve_loan])
+```
+
+Use `guard.tool` instead of `function_tool` for local Python callables, including lookup tools whose results should become evidence. The decorator accepts the SDK's options (`needs_approval`, existing guardrails, failure handling, and so on) and supports async and sync tools with or without the SDK context parameter. The input guardrail blocks deny and escalate before execution; the wrapper checks the actual arguments before the callable runs and records its outcome afterwards, even if the SDK converts an exception into a tool response. A repeated blocked call in the same run stays blocked. Allow never bypasses the host's permission or guardrail checks. Evidence is hashed per in-process run, not per application context; it is not carried across a serialized run-state checkpoint. Hosted tools, MCP tools and `Agent.as_tool()` are outside this adapter's scope. Tested with OpenAI Agents SDK 0.30.0.
+
 **Temporal** (`pip install "warrantai[temporal,policy]"`):
 
 ```python

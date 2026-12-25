@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The OpenAI Agents SDK had no Warrant adapter.** Local Python function tools can now use the same decision mapping, pre-execution mandate gate, post-call outcome recording, and per-run evidence used by the other adapters. Host approvals and guardrails are retained, and a tool failure is recorded without its exception text. Install `warrantai[openai-agents,policy]`.
+
 ## 0.11.0 (2026-10-13)
 
 The Temporal integration as a plugin in both SDKs, with evidence carried in workflow state across workers and decisions and approvals in TypeScript workflow code; policy versions chosen by instant rather than by text.
