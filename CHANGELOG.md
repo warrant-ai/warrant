@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The shared CEL conformance cases did not capture eleven observed differences across numeric and heterogeneous equality, Unicode regular expressions, negative list indices and membership. Both SDKs now pin their actual outcomes, with a reproducible seeded generator (`scripts/differential_policy.py`); no evaluator or lint behavior changes.
+
 ## 0.11.0 (2026-10-13)
 
 The Temporal integration as a plugin in both SDKs, with evidence carried in workflow state across workers and decisions and approvals in TypeScript workflow code; policy versions chosen by instant rather than by text.

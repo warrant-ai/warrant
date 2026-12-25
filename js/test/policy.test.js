@@ -34,8 +34,8 @@ test("shared conformance cases evaluate as every SDK must", { skip }, async () =
     const bundle = await bundleOf({ ...base, fail_mode: "escalate", clauses: [{ id: "x", when: c.when, result: "allow" }] });
     const verdict = new CelPolicyEngine(bundle, { logger: quiet }).evaluate("t.run", c.inputs);
     assert.equal(verdict.flagged ? "error" : verdict.result === "allow", c.javascript, `pinned JavaScript behaviour changed: ${c.name}`);
-    assert.ok(lintClause(c.when).length > 0, `the linter should warn about: ${c.when}`);
-    assert.deepEqual(lintClause(c.write_instead), []);
+    assert.equal(lintClause(c.when).length > 0, c.lint_expected ?? true, `unexpected linter behavior for: ${c.when}`);
+    if (c.lint_expected ?? true) assert.deepEqual(lintClause(c.write_instead), []);
   }
 });
 
