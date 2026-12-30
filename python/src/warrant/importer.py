@@ -414,6 +414,8 @@ def _record_for(span: Span, trace: List[Span], rule: DecisionRule, tax: Taxonomy
             mandate[key] = getattr(verdict, key)
     if verdict.flagged:
         mandate["flagged"] = True
+    if verdict.verdict_reason:
+        mandate["verdict_reason"] = verdict.verdict_reason
 
     decision: Dict[str, Any] = {"class": rule.decision_class, "action": action, "subject": subject, "status": "failed" if span.status_error else "acted", "summary": f"imported from span {span.name}"}
     if inputs is not None:

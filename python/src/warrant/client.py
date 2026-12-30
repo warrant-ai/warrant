@@ -32,6 +32,8 @@ _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 EVIDENCE_TYPES = ("model_call", "tool_call", "document", "web", "other", "record", "mandate", "attestation", "human_review")
 MANDATE_RESULTS = ("allow", "deny", "escalate", "unchecked")
+# How a policy engine reached a mandate result (ADR 3.1). Absent on a verdict no policy engine produced.
+VERDICT_REASONS = ("clause_matched", "default_applied", "unevaluable")
 HUMAN_VERDICTS = ("approve", "reject", "amend")
 
 _current: "contextvars.ContextVar[Optional[Decision]]" = contextvars.ContextVar("warrant_decision", default=None)
@@ -139,10 +141,13 @@ class Verdict:
     obligations: Tuple[Dict[str, Any], ...] = ()
     enforce: bool = False
     retention: Optional[Dict[str, Any]] = None
+    verdict_reason: Optional[str] = None
 
     def __post_init__(self) -> None:
         if self.result not in MANDATE_RESULTS:
             raise ValueError(f"mandate result must be one of {MANDATE_RESULTS}, got {self.result!r}")
+        if self.verdict_reason is not None and self.verdict_reason not in VERDICT_REASONS:
+            raise ValueError(f"verdict_reason must be one of {VERDICT_REASONS}, got {self.verdict_reason!r}")
 
     @property
     def allowed(self) -> bool:
@@ -892,6 +897,8 @@ class Decision:
                 mandate[key] = value
         if verdict.flagged:
             mandate["flagged"] = True
+        if verdict.verdict_reason:
+            mandate["verdict_reason"] = verdict.verdict_reason
 
         actor: Dict[str, Any] = {"name": client.agent.name, "version": client.agent.version}
         if client.agent.instance:

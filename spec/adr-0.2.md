@@ -114,6 +114,35 @@ proposed ─┬─> pending_evidence ─┬─> warranted ──> committed
 - A mandate result of `deny` maps to `refused`, `escalate` to `escalated`, and `allow` to
   `warranted` or `pending_evidence` according to the obligations.
 
+### 3.1 How a mandate result was reached: `mandate.verdict_reason`
+
+A decision record MAY carry `mandate.verdict_reason`, a machine-readable statement of how the
+policy engine reached `mandate.result`. It is one of:
+
+| `mandate.verdict_reason` | Meaning |
+|---|---|
+| `clause_matched` | A policy clause was evaluated and matched. `mandate.result` is that clause's result, and `mandate.clause` names it. |
+| `default_applied` | Every clause was evaluated and none matched. `mandate.result` is the policy's `default`. |
+| `unevaluable` | A clause could not be evaluated (for example a missing input or a type error), or it returned a value that is not a boolean. `mandate.result` is the fallback the policy's `fail_mode` selects (`closed` gives `deny`, `open` gives `allow`, `escalate` gives `escalate`), and `mandate.flagged` is `true`. |
+
+`mandate.flagged` and the free-text `mandate.reason` keep their existing meaning. `flagged` is
+`true` whenever the result came from a fail mode, including `fail_mode: closed`.
+
+**Receiver semantics.** When `mandate.verdict_reason` is `unevaluable` and `mandate.result` is
+`allow`, the result came from `fail_mode: open`. That `allow` is a fail-open fallback
+disposition. It is not proof that any policy clause evaluated to true, and the mapping in
+section 3 of `allow` to `warranted` or `pending_evidence` does not make it one. A strict
+receiver, for example an LGD-style verifier, can therefore treat such a record as
+`NOT EVALUABLE` by reading `mandate.verdict_reason`, without inferring it from
+`mandate.flagged` and without parsing the free-text `mandate.reason`. Likewise, when
+`mandate.verdict_reason` is `unevaluable` and `mandate.result` is `deny`, the `deny` is a
+fail-closed fallback, not a clause that evaluated to a denial.
+
+A record written before this field existed, or a verdict that no policy engine produced (for
+example `mandate.result` of `unchecked`, or a verdict returned by an engine of the caller's
+own), MAY omit `mandate.verdict_reason`. A receiver MUST NOT read its absence as
+`unevaluable`, and MUST NOT read it as `clause_matched`.
+
 ## 4. Privacy by construction
 
 A plain SHA-256 of a low-variety artefact, such as a sanctions result `{"hits":0}` or a turnover
@@ -256,6 +285,8 @@ and why it stops there.
 - Signing alone does not stop an issuer rewriting its own history (section 5.3).
 
 ## Changes within 0.2
+
+- Optional `mandate.verdict_reason` (`clause_matched`, `default_applied`, `unevaluable`) records how a policy engine reached `mandate.result`, so a receiver can tell a fail-mode fallback, including a fail-open `allow`, from a clause that evaluated (section 3.1). Reported by Xinghua Zhao (LGD).
 
 - Warrant 0.7.1: the store signs `seal.sealed_at` with the hash, and key validity is judged at the
   sealing time (section 5). Found when the first imported records, of decisions made before the

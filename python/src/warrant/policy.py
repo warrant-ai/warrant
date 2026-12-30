@@ -34,7 +34,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from warrant.client import MANDATE_RESULTS, Verdict
+from warrant.client import MANDATE_RESULTS, VERDICT_REASONS, Verdict
 
 log = logging.getLogger("warrant.policy")
 
@@ -577,8 +577,8 @@ class CelPolicyEngine:
             if not isinstance(matched, bool) and type(matched).__name__ != "BoolType":
                 return self._fail(policy, f"clause {clause.id}: expression returned {type(matched).__name__}, not bool")
             if matched:
-                return self._with_adr(policy, activation, Verdict(clause.result, policy_id=policy.policy_id, policy_version=policy.version, clause=clause.id, reason=clause.title or f"clause {clause.id} matched"))
-        return self._with_adr(policy, activation, Verdict(policy.default, policy_id=policy.policy_id, policy_version=policy.version, reason="no clause matched"))
+                return self._with_adr(policy, activation, Verdict(clause.result, policy_id=policy.policy_id, policy_version=policy.version, clause=clause.id, reason=clause.title or f"clause {clause.id} matched", verdict_reason="clause_matched"))
+        return self._with_adr(policy, activation, Verdict(policy.default, policy_id=policy.policy_id, policy_version=policy.version, reason="no clause matched", verdict_reason="default_applied"))
 
     def _with_adr(self, policy: Policy, activation: Any, verdict: Verdict) -> Verdict:
         """Attach the obligations that apply, the enforcement mode and the retention class.
@@ -604,7 +604,7 @@ class CelPolicyEngine:
     def _fail(self, policy: Policy, detail: str) -> Verdict:
         result = _FAIL_RESULT[policy.fail_mode]
         log.warning("warrant policy %s could not evaluate (%s); fail-%s applied", policy.policy_id, detail, policy.fail_mode)
-        return self._with_adr(policy, None, Verdict(result, policy_id=policy.policy_id, policy_version=policy.version, reason=f"fail-{policy.fail_mode}: {detail}", flagged=True))
+        return self._with_adr(policy, None, Verdict(result, policy_id=policy.policy_id, policy_version=policy.version, reason=f"fail-{policy.fail_mode}: {detail}", flagged=True, verdict_reason="unevaluable"))
 
 
 def run_policy_tests(bundle: PolicyBundle) -> List[PolicyTestResult]:

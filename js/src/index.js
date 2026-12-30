@@ -9,7 +9,7 @@
  */
 
 export { SCHEMA_VERSION, VERSION, ValidationError, loadSchema, validate } from "./schema.js";
-export { CitationError, Decision, EVIDENCE_TYPES, HUMAN_VERDICTS, LIFECYCLE_STATES, MANDATE_RESULTS, NotWarranted, Verdict, Warrant, WarrantState, currentDecision } from "./client.js";
+export { CitationError, Decision, EVIDENCE_TYPES, HUMAN_VERDICTS, LIFECYCLE_STATES, MANDATE_RESULTS, NotWarranted, VERDICT_REASONS, Verdict, Warrant, WarrantState, currentDecision } from "./client.js";
 export { AUTHORISING, EDGES, REASONS, STATES, TERMINAL, admit, assess, checkHistory, checkTransition, deriveState, humanLinked, legal, recordDigests, selfAttested } from "./admissibility.js";
 export { Emitter, PermanentSinkError, SinkError } from "./emit.js";
 export { HttpSink } from "./sinks.js";

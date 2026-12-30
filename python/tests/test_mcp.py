@@ -72,7 +72,7 @@ def test_check_then_act_then_record_then_outcome(tmp_path):
         return verdict, recorded, outcome, by_subject
 
     (verdict, recorded, outcome, by_subject), records = session(tmp_path, calls, capture_inputs=True)
-    assert verdict == {"result": "allow", "allowed": True, "policy_id": "CR-07", "policy_version": "2026.3", "clause": "4.2", "reason": verdict["reason"]}
+    assert verdict == {"result": "allow", "allowed": True, "policy_id": "CR-07", "policy_version": "2026.3", "clause": "4.2", "reason": verdict["reason"], "verdict_reason": "clause_matched"}
     assert recorded["status"] == "acted" and recorded["outside_mandate"] is False and recorded["mandate"] == verdict
     decision, first, second = records
     assert decision["record_id"] == recorded["record_id"]

@@ -6,6 +6,8 @@ export const FAIL_MODES: readonly ["closed", "open", "escalate"];
 export const CLAUSE_RESULTS: readonly ["allow", "deny", "escalate"];
 export type FailMode = (typeof FAIL_MODES)[number];
 export type ClauseResult = (typeof CLAUSE_RESULTS)[number];
+export declare const VERDICT_REASONS: readonly ["clause_matched", "default_applied", "unevaluable"];
+export type { VerdictReason } from "./index.js";
 
 export class PolicyError extends Error {}
 

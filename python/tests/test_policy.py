@@ -170,8 +170,8 @@ def test_warrant_with_policy_bundle_records_mandate(tmp_path):
             assert d.check(amount=1).result == "unchecked"
         assert w.flush()
         a, b, c = list(w.store.iter_records("lending"))
-    assert a["mandate"] == {"result": "allow", "policy_id": "CR-07", "policy_version": "2026.3", "clause": "4.2", "reason": "Auto-approve up to 5,00,000 when bureau score >= 720 and FOIR <= 45%"}
-    assert b["mandate"]["result"] == "deny" and b["mandate"]["flagged"] is True and b["mandate"]["reason"].startswith("fail-closed")
+    assert a["mandate"] == {"result": "allow", "policy_id": "CR-07", "policy_version": "2026.3", "clause": "4.2", "reason": "Auto-approve up to 5,00,000 when bureau score >= 720 and FOIR <= 45%", "verdict_reason": "clause_matched"}
+    assert b["mandate"]["result"] == "deny" and b["mandate"]["flagged"] is True and b["mandate"]["verdict_reason"] == "unevaluable" and b["mandate"]["reason"].startswith("fail-closed")
     assert b["decision"]["status"] == "withheld"
     assert c["mandate"] == {"result": "unchecked", "reason": "no policy governs class invoice.approve"}
     with pytest.raises(ValueError, match="not both"):
@@ -335,3 +335,110 @@ def test_timestamp_edge_cases_agree_with_javascript():
     assert utc_instant("2026-10-01T00:00:00.1Z") == "2026-10-01T00:00:00.100Z"
     for refused in ("0001-01-01T00:00:00+05:30", "2026-10-01T00:00:00+08:60", "2026-10-01T23:59:60Z", "1900-02-29T00:00:00Z", "2026-10-01T00:00:00+0530"):
         assert utc_instant(refused) is None, refused
+
+
+# -- verdict_reason (#22) ---------------------------------------------------------
+# How the engine reached the result, as a structured field (spec/adr-0.2.md 3.1).
+
+def test_verdict_reason_names_a_matched_clause_and_the_default(tmp_path):
+    from warrant.policy import VERDICT_REASONS
+
+    assert VERDICT_REASONS == ("clause_matched", "default_applied", "unevaluable")
+    _write(tmp_path, "cr.yaml", CR.format(fail_mode="closed"))
+    engine = CelPolicyEngine(PolicyBundle.load(tmp_path))
+    matched = engine.evaluate("credit.approve", {"amount": 450000, "bureau_score": 748, "foir": 0.38})
+    assert (matched.result, matched.clause, matched.verdict_reason, matched.flagged) == ("allow", "4.2", "clause_matched", False)
+    denied = engine.evaluate("credit.approve", {"amount": 10, "bureau_score": 600, "foir": 0.1})
+    assert (denied.result, denied.clause, denied.verdict_reason) == ("deny", "4.1", "clause_matched")
+    default = engine.evaluate("credit.approve", {"amount": 10, "bureau_score": 700, "foir": 0.9})
+    assert (default.result, default.clause, default.reason, default.verdict_reason, default.flagged) == ("escalate", None, "no clause matched", "default_applied", False)
+    unchecked = engine.evaluate("invoice.approve", {})
+    assert unchecked.result == "unchecked" and unchecked.verdict_reason is None
+
+
+@pytest.mark.parametrize("fail_mode,expected", [("closed", "deny"), ("escalate", "escalate"), ("open", "allow")])
+@pytest.mark.parametrize("when,inputs,detail", [
+    ("bureau_score < 650", {"amount": 1}, "clause 4.1"),                       # missing input: CELEvalError
+    ("bureau_score < 650", {"amount": 1, "bureau_score": "high"}, "clause 4.1"),  # type mismatch: CELEvalError
+    ("amount + 1", {"amount": 1}, "not bool"),                                  # non-boolean clause
+])
+def test_verdict_reason_is_unevaluable_under_every_fail_mode(tmp_path, fail_mode, expected, when, inputs, detail):
+    if when == "amount + 1":
+        _write(tmp_path, "p.yaml", f"""
+            policy_id: P
+            version: "1"
+            classes: [credit.approve]
+            fail_mode: {fail_mode}
+            clauses: [{{id: "1", when: "amount + 1", result: allow}}]
+        """)
+    else:
+        body = CR.format(fail_mode=fail_mode).replace("when: bureau_score < 650", f"when: {when}")
+        _write(tmp_path, "cr.yaml", body)
+    v = CelPolicyEngine(PolicyBundle.load(tmp_path)).evaluate("credit.approve", inputs)
+    assert v.result == expected
+    assert v.verdict_reason == "unevaluable"
+    assert v.flagged is True
+    assert v.reason.startswith(f"fail-{fail_mode}: ") and detail in v.reason
+
+
+def test_verdict_reason_is_unevaluable_when_inputs_are_not_json(tmp_path):
+    _write(tmp_path, "cr.yaml", CR.format(fail_mode="open"))
+    v = CelPolicyEngine(PolicyBundle.load(tmp_path)).evaluate("credit.approve", {"amount": object()})
+    assert (v.result, v.flagged, v.verdict_reason) == ("allow", True, "unevaluable")
+
+
+def test_shared_conformance_cases_carry_the_same_verdict_reason_in_every_sdk(tmp_path):
+    import json
+
+    data = _conformance()
+    for case in data["cases"]:
+        path = tmp_path / "bundle" / "p.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"policy_id": "T-1", "version": "1", "classes": ["t.run"], "fail_mode": "escalate", "default": "deny",
+                                    "clauses": [{"id": "x", "when": case["when"], "result": "allow"}]}))
+        v = CelPolicyEngine(PolicyBundle.load(path.parent)).evaluate("t.run", case["inputs"])
+        expected = {"clause_matched": True, "default_applied": False, "unevaluable": "error"}
+        assert v.verdict_reason in expected, case["name"]
+        assert expected[v.verdict_reason] == case["expect"], f"{case['name']}: {v.verdict_reason}"
+        assert v.flagged is (v.verdict_reason == "unevaluable"), case["name"]
+    for case in data["divergent"]:
+        path = tmp_path / "bundle" / "p.json"
+        path.write_text(json.dumps({"policy_id": "T-1", "version": "1", "classes": ["t.run"], "fail_mode": "escalate", "default": "deny",
+                                    "clauses": [{"id": "x", "when": case["when"], "result": "allow"}]}))
+        v = CelPolicyEngine(PolicyBundle.load(path.parent)).evaluate("t.run", case["inputs"])
+        pinned = case["python"]
+        want = "unevaluable" if pinned == "error" else ("clause_matched" if pinned is True else "default_applied")
+        assert v.verdict_reason == want, f"pinned Python behaviour changed: {case['name']}"
+
+
+@pytest.mark.parametrize("fail_mode,expected", [("closed", "deny"), ("escalate", "escalate"), ("open", "allow")])
+def test_recorded_mandate_carries_verdict_reason(tmp_path, fail_mode, expected):
+    import json
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "p.json").write_text(json.dumps({"policy_id": "T-1", "version": "1", "classes": ["t.run"], "fail_mode": fail_mode, "default": "deny",
+                                               "clauses": [{"id": "x", "when": "n > 1", "result": "allow"}]}))
+    with Warrant("s", store=tmp_path / "r.db", agent=AgentInfo("a", "1"), policy_bundle=bundle, flush_interval=0.02) as w:
+        with w.decide("t.run", subject="A") as d:
+            d.check(n=5)
+            d.act("go")
+        with w.decide("t.run", subject="B") as d:
+            d.check(n=0)
+        with w.decide("t.run", subject="C") as d:
+            d.check()  # n missing: the clause cannot be evaluated
+        with w.decide("other.run", subject="D") as d:
+            d.check(n=1)
+        assert w.flush()
+        a, b, c, e = list(w.store.iter_records("s"))
+    assert a["mandate"]["verdict_reason"] == "clause_matched"
+    assert b["mandate"]["verdict_reason"] == "default_applied" and b["mandate"]["result"] == "deny"
+    assert c["mandate"]["result"] == expected and c["mandate"]["flagged"] is True and c["mandate"]["verdict_reason"] == "unevaluable"
+    assert "verdict_reason" not in e["mandate"] and e["mandate"]["result"] == "unchecked"
+
+
+def test_verdict_reason_outside_the_enum_is_refused():
+    from warrant import Verdict
+
+    with pytest.raises(ValueError, match="verdict_reason"):
+        Verdict("allow", verdict_reason="guessed")

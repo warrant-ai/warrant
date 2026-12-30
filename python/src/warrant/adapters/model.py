@@ -305,6 +305,7 @@ class DecisionAdapter:
                     clause=verdict.clause,
                     reason=trip.reason,
                     flagged=True,
+                    verdict_reason=verdict.verdict_reason,
                 )
                 d._verdict = verdict
             route = "auto" if verdict.allowed else "human"

@@ -23,6 +23,7 @@ import { EVIDENCE_TYPES, MANDATE_RESULTS, Verdict } from "./client.js";
 
 export const FAIL_MODES = ["closed", "open", "escalate"];
 export const CLAUSE_RESULTS = ["allow", "deny", "escalate"];
+export const VERDICT_REASONS = ["clause_matched", "default_applied", "unevaluable"];
 const CLASS_PATTERN = /^[a-z0-9_]+(\.[a-z0-9_]+)*(\.\*)?$/;
 const FAIL_RESULT = { closed: "deny", open: "allow", escalate: "escalate" };
 const POLICY_FILE = /\.(ya?ml|json)$/i;
@@ -423,10 +424,10 @@ export class CelPolicyEngine {
       }
       if (typeof matched !== "boolean") return this._fail(policy, `clause ${clause.id}: expression returned ${typeof matched}, not bool`);
       if (matched) {
-        return this._withAdr(policy, activation, { result: clause.result, policyId: policy.policyId, policyVersion: policy.version, clause: clause.id, reason: clause.title ?? `clause ${clause.id} matched` });
+        return this._withAdr(policy, activation, { result: clause.result, policyId: policy.policyId, policyVersion: policy.version, clause: clause.id, reason: clause.title ?? `clause ${clause.id} matched`, verdictReason: "clause_matched" });
       }
     }
-    return this._withAdr(policy, activation, { result: policy.default, policyId: policy.policyId, policyVersion: policy.version, reason: "no clause matched" });
+    return this._withAdr(policy, activation, { result: policy.default, policyId: policy.policyId, policyVersion: policy.version, reason: "no clause matched", verdictReason: "default_applied" });
   }
 
   /**
@@ -455,7 +456,7 @@ export class CelPolicyEngine {
 
   _fail(policy, detail) {
     this._log.warn(`warrant policy ${policy.policyId} could not evaluate (${detail}); fail-${policy.failMode} applied`);
-    return this._withAdr(policy, null, { result: FAIL_RESULT[policy.failMode], policyId: policy.policyId, policyVersion: policy.version, reason: `fail-${policy.failMode}: ${detail}`, flagged: true });
+    return this._withAdr(policy, null, { result: FAIL_RESULT[policy.failMode], policyId: policy.policyId, policyVersion: policy.version, reason: `fail-${policy.failMode}: ${detail}`, flagged: true, verdictReason: "unevaluable" });
   }
 }
 

@@ -328,6 +328,15 @@
         "flagged": {
           "type": "boolean",
           "description": "True when the result came from a fail mode (fail-open or fail-escalate) rather than a clause, so reviewers can sample it."
+        },
+        "verdict_reason": {
+          "type": "string",
+          "enum": [
+            "clause_matched",
+            "default_applied",
+            "unevaluable"
+          ],
+          "description": "How the policy engine reached result: a clause matched (clause_matched), no clause matched and the policy default applied (default_applied), or a clause could not be evaluated or did not return a boolean and the fail mode applied (unevaluable). Absent on records written before this field, and when no policy engine produced the verdict (ADR 3.1)."
         }
       }
     },

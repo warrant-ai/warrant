@@ -54,6 +54,8 @@ def _verdict(verdict: Verdict) -> Dict[str, Any]:
             out[key] = value
     if verdict.flagged:
         out["flagged"] = True
+    if verdict.verdict_reason:
+        out["verdict_reason"] = verdict.verdict_reason
     return out
 
 

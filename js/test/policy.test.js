@@ -132,7 +132,7 @@ test("check() records the bundle's verdict on the decision", { skip }, async () 
   await w.decide("credit.approve", { subject: "LN-2" }, (d) => { d.check({ amount: 100000 }); });
   await w.flush();
   await w.close();
-  assert.deepEqual(sink.records[0].mandate, { result: "escalate", policy_id: "CR-07", policy_version: "2026.3", clause: "4.3", reason: "Refer tickets above 5,00,000 to a credit officer" });
+  assert.deepEqual(sink.records[0].mandate, { result: "escalate", policy_id: "CR-07", policy_version: "2026.3", clause: "4.3", reason: "Refer tickets above 5,00,000 to a credit officer", verdict_reason: "clause_matched" });
   assert.equal(sink.records[0].decision.status, "withheld");
   assert.equal(sink.records[1].mandate.result, "deny");
   assert.equal(sink.records[1].mandate.flagged, true);
@@ -242,4 +242,88 @@ test("check() passes the decision's opening time to the engine", { skip }, async
   assert.match(seen[0], /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.ok(seen[0] <= sink.records[0].timestamp);
   assert.equal(sink.records[0].mandate.policy_version, "2026.2");
+});
+
+// -- verdict_reason (#22): how the engine reached the result, as a structured field (spec/adr-0.2.md 3.1).
+
+test("verdictReason names a matched clause and the default", { skip }, async () => {
+  const { VERDICT_REASONS } = await import("../src/policy.js");
+  assert.deepEqual([...VERDICT_REASONS], ["clause_matched", "default_applied", "unevaluable"]);
+  for (const failMode of ["closed", "open", "escalate"]) {
+    const engine = new CelPolicyEngine(await bundleOf({ ...base, fail_mode: failMode, default: "escalate" }), { logger: quiet });
+    const matched = engine.evaluate("t.run", { n: 5 });
+    assert.deepEqual([matched.result, matched.clause, matched.verdictReason, matched.flagged], ["allow", "a", "clause_matched", false]);
+    const unmatched = engine.evaluate("t.run", { n: 0 });
+    assert.deepEqual([unmatched.result, unmatched.reason, unmatched.verdictReason, unmatched.flagged], ["escalate", "no clause matched", "default_applied", false]);
+    const unchecked = engine.evaluate("t.other", { n: 5 });
+    assert.equal(unchecked.result, "unchecked");
+    assert.equal(unchecked.verdictReason, undefined);
+  }
+  // Not enumerable, so spreading a verdict gives what it gave before the field existed.
+  const engine = new CelPolicyEngine(await bundleOf(base), { logger: quiet });
+  assert.equal(Object.keys(engine.evaluate("t.run", { n: 5 })).includes("verdictReason"), false);
+});
+
+test("verdictReason is unevaluable under every fail mode, for errors and non-boolean clauses", { skip }, async () => {
+  const failures = [
+    [{ ...base }, {}, "clause a"],                                   // missing input
+    [{ ...base, clauses: [{ id: "a", when: "n < 3", result: "allow" }] }, { n: "many" }, "clause a"], // type mismatch
+    [{ ...base, clauses: [{ id: "a", when: "n + 1", result: "allow" }] }, { n: 1 }, "not bool"],      // non-boolean clause
+    [{ ...base }, { n: 1n }, "JSON"],                                 // inputs that are not JSON
+  ];
+  for (const [failMode, result] of [["closed", "deny"], ["escalate", "escalate"], ["open", "allow"]]) {
+    for (const [policy, inputs, detail] of failures) {
+      const engine = new CelPolicyEngine(await bundleOf({ ...policy, fail_mode: failMode, default: "escalate" }), { logger: quiet });
+      const v = engine.evaluate("t.run", inputs);
+      assert.equal(v.result, result, `${failMode} ${detail}`);
+      assert.equal(v.verdictReason, "unevaluable", `${failMode} ${detail}`);
+      assert.equal(v.flagged, true);
+      assert.match(v.reason, new RegExp(`^fail-${failMode}: `));
+      assert.ok(v.reason.includes(detail), v.reason);
+    }
+  }
+});
+
+test("shared conformance cases carry the same verdictReason in every SDK", { skip }, async () => {
+  const { cases, divergent } = JSON.parse(await readFile(join(ROOT, "conformance", "policy-cases.json"), "utf8"));
+  const expected = { clause_matched: true, default_applied: false, unevaluable: "error" };
+  for (const c of cases) {
+    const bundle = await bundleOf({ ...base, fail_mode: "escalate", default: "deny", clauses: [{ id: "x", when: c.when, result: "allow" }] });
+    const v = new CelPolicyEngine(bundle, { logger: quiet }).evaluate("t.run", c.inputs);
+    assert.ok(v.verdictReason in expected, c.name);
+    assert.equal(expected[v.verdictReason], c.expect, `${c.name}: ${v.verdictReason}`);
+    assert.equal(v.flagged, v.verdictReason === "unevaluable", c.name);
+  }
+  for (const c of divergent) {
+    const bundle = await bundleOf({ ...base, fail_mode: "escalate", default: "deny", clauses: [{ id: "x", when: c.when, result: "allow" }] });
+    const v = new CelPolicyEngine(bundle, { logger: quiet }).evaluate("t.run", c.inputs);
+    const want = c.javascript === "error" ? "unevaluable" : c.javascript === true ? "clause_matched" : "default_applied";
+    assert.equal(v.verdictReason, want, `pinned JavaScript behaviour changed: ${c.name}`);
+  }
+});
+
+test("the recorded mandate carries verdict_reason", { skip }, async () => {
+  for (const [failMode, result] of [["closed", "deny"], ["escalate", "escalate"], ["open", "allow"]]) {
+    const sink = { records: [], write(batch) { this.records.push(...batch); } };
+    const policy = new CelPolicyEngine(await bundleOf({ ...base, fail_mode: failMode, default: "deny" }), { logger: quiet });
+    const w = new Warrant("s", { store: sink, policy, agent: { name: "a", version: "1" }, spillDir: await mkdtemp(join(tmpdir(), "warrant-policy-")), flushIntervalMs: 5, logger: quiet });
+    await w.decide("t.run", { subject: "A" }, (d) => { d.check({ n: 5 }); d.act("go"); });
+    await w.decide("t.run", { subject: "B" }, (d) => { d.check({ n: 0 }); });
+    await w.decide("t.run", { subject: "C" }, (d) => { d.check({}); });
+    await w.decide("t.other", { subject: "D" }, (d) => { d.check({ n: 1 }); });
+    await w.flush();
+    await w.close();
+    const [a, b, c, e] = sink.records;
+    assert.equal(a.mandate.verdict_reason, "clause_matched");
+    assert.equal(b.mandate.verdict_reason, "default_applied");
+    assert.equal(b.mandate.result, "deny");
+    assert.deepEqual([c.mandate.result, c.mandate.flagged, c.mandate.verdict_reason], [result, true, "unevaluable"]);
+    assert.equal(e.mandate.result, "unchecked");
+    assert.equal("verdict_reason" in e.mandate, false);
+  }
+});
+
+test("a verdictReason outside the enum is refused", async () => {
+  const { Verdict } = await import("../src/index.js");
+  assert.throws(() => new Verdict("allow", { verdictReason: "guessed" }), RangeError);
 });

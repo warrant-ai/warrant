@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Structured `verdict_reason` on policy verdicts** ([#22](https://github.com/warrant-ai/warrant/issues/22)). `Verdict` gains `verdict_reason` (`verdictReason` in JavaScript): `clause_matched`, `default_applied`, or `unevaluable` when a clause could not be evaluated or did not return a boolean and the fail mode applied. It is written to the record as the optional `mandate.verdict_reason`, and returned by the MCP `check_mandate` tool, in both SDKs. `flagged` and the free-text `reason` are unchanged. ADR 0.2 section 3.1 defines the field and says a strict receiver can treat `unevaluable` with a fail-open `allow` as not evaluable. Reported by Xinghua Zhao (LGD).
+
 ## 0.11.0 (2026-10-13)
 
 The Temporal integration as a plugin in both SDKs, with evidence carried in workflow state across workers and decisions and approvals in TypeScript workflow code; policy versions chosen by instant rather than by text.

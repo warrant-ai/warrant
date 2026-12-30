@@ -38,10 +38,14 @@ export interface ObligationRecord {
   title?: string;
 }
 
+export declare const VERDICT_REASONS: readonly ["clause_matched", "default_applied", "unevaluable"];
+export type VerdictReason = (typeof VERDICT_REASONS)[number];
 export class Verdict {
   constructor(result: MandateResult, details?: {
     policyId?: string; policyVersion?: string; clause?: string; reason?: string; flagged?: boolean;
     obligations?: ObligationRecord[]; enforce?: boolean; retention?: { class: string; seconds?: number };
+    /** How the policy engine reached `result` (ADR 3.1). Not enumerable. */
+    verdictReason?: VerdictReason;
   });
   /** The obligations that apply to this decision. */
   readonly obligations: readonly ObligationRecord[];
@@ -54,6 +58,8 @@ export class Verdict {
   readonly clause?: string;
   readonly reason?: string;
   readonly flagged: boolean;
+  /** How the policy engine reached `result`: a clause matched, the policy default applied, or a clause could not be evaluated. `undefined` when no policy engine produced the verdict. */
+  readonly verdictReason?: VerdictReason;
   /** True for `allow` only. `unchecked` is never allowed. */
   readonly allowed: boolean;
 }

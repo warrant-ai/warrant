@@ -24,6 +24,8 @@ import { SCHEMA_VERSION, ValidationError, validate } from "./schema.js";
 import { HttpSink } from "./sinks.js";
 
 export const MANDATE_RESULTS = ["allow", "deny", "escalate", "unchecked"];
+/** How a policy engine reached a mandate result (ADR 3.1). Absent on a verdict no policy engine produced. */
+export const VERDICT_REASONS = Object.freeze(["clause_matched", "default_applied", "unevaluable"]);
 export const EVIDENCE_TYPES = ["model_call", "tool_call", "document", "web", "other", "record", "mandate", "attestation", "human_review"];
 export const LIFECYCLE_STATES = ["proposed", "pending_evidence", "escalated", "warranted", "refused", "committed"];
 export const HUMAN_VERDICTS = ["approve", "reject", "amend"];
@@ -61,8 +63,9 @@ export class Verdict {
    * `obligations` are the obligation records that apply to this decision (ADR 1.4), `enforce` says
    * acting without a warrant must fail closed, and `retention` is `{ class, seconds? }`.
    */
-  constructor(result, { policyId, policyVersion, clause, reason, flagged = false, obligations = [], enforce = false, retention } = {}) {
+  constructor(result, { policyId, policyVersion, clause, reason, flagged = false, obligations = [], enforce = false, retention, verdictReason } = {}) {
     if (!MANDATE_RESULTS.includes(result)) throw new RangeError(`mandate result must be one of ${MANDATE_RESULTS.join(", ")}, got ${JSON.stringify(result)}`);
+    if (verdictReason !== undefined && !VERDICT_REASONS.includes(verdictReason)) throw new RangeError(`verdictReason must be one of ${VERDICT_REASONS.join(", ")}, got ${JSON.stringify(verdictReason)}`);
     this.result = result;
     this.policyId = policyId;
     this.policyVersion = policyVersion;
@@ -70,10 +73,12 @@ export class Verdict {
     this.reason = reason;
     this.flagged = Boolean(flagged);
     // Not enumerable, so a verdict compares and serialises exactly as it did before 0.7.1.
+    // `verdictReason` is not enumerable for the same reason: `{ ...verdict }` is unchanged.
     Object.defineProperties(this, {
       obligations: { value: Object.freeze(obligations.map((o) => Object.freeze({ ...o }))), enumerable: false },
       enforce: { value: Boolean(enforce), enumerable: false },
       retention: { value: retention ? Object.freeze({ ...retention }) : undefined, enumerable: false },
+      verdictReason: { value: verdictReason, enumerable: false },
     });
     Object.freeze(this);
   }
@@ -541,6 +546,7 @@ export class Decision {
     if (verdict.clause) mandate.clause = verdict.clause;
     if (verdict.reason) mandate.reason = verdict.reason;
     if (verdict.flagged) mandate.flagged = true;
+    if (verdict.verdictReason) mandate.verdict_reason = verdict.verdictReason;
 
     const actor = { name: client.agent.name, version: client.agent.version };
     if (client.agent.instance) actor.instance = client.agent.instance;
