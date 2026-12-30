@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The shared CEL conformance cases did not capture eleven observed differences across numeric and heterogeneous equality, Unicode regular expressions, negative list indices and membership. Both SDKs now pin their actual outcomes, with a reproducible seeded generator (`scripts/differential_policy.py`); no evaluator or lint behavior changes.
+
 - **Structured `verdict_reason` on policy verdicts** ([#22](https://github.com/warrant-ai/warrant/issues/22)). `Verdict` gains `verdict_reason` (`verdictReason` in JavaScript): `clause_matched`, `default_applied`, or `unevaluable` when a clause could not be evaluated or did not return a boolean and the fail mode applied. It is written to the record as the optional `mandate.verdict_reason`, and returned by the MCP `check_mandate` tool, in both SDKs. `flagged` and the free-text `reason` are unchanged. ADR 0.2 section 3.1 defines the field and says a strict receiver can treat `unevaluable` with a fail-open `allow` as not evaluable. Reported by Xinghua Zhao (LGD).
 
 ## 0.11.0 (2026-10-13)

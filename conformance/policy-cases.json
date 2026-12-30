@@ -1,5 +1,5 @@
 {
-  "description": "CEL expressions every Warrant SDK must evaluate identically. expect is true, false or \"error\" (the clause cannot be evaluated, so the policy's fail mode applies). 'divergent' lists expressions the engines are known to disagree on; each SDK pins its own behaviour so a change in an engine is noticed, and the policy linter warns about these patterns.",
+  "description": "CEL expressions every Warrant SDK must evaluate identically. expect is true, false or \"error\" (the clause cannot be evaluated, so the policy's fail mode applies). divergent lists pinned SDK disagreements. The policy linter warns about a subset: write_instead pins the existing warning and an alternative, while lint_expected: false explicitly marks a discrepancy not yet covered by the linter.",
   "cases": [
     {
       "name": "all conditions hold",
@@ -336,6 +336,126 @@
       "python": "error",
       "javascript": "error",
       "write_instead": "double(emi) / double(income) <= 0.45"
+    },
+    {
+      "name": "integer input compared to a decimal threshold",
+      "when": "amount > 0.5",
+      "inputs": {
+        "amount": 43
+      },
+      "python": "error",
+      "javascript": true,
+      "write_instead": "double(amount) > 0.5"
+    },
+    {
+      "name": "integer zero equality with a decimal literal",
+      "when": "amount == 0.0",
+      "inputs": {
+        "amount": 0
+      },
+      "python": "error",
+      "javascript": true,
+      "write_instead": "double(amount) == 0.0"
+    },
+    {
+      "name": "integer one equality with a decimal literal",
+      "when": "amount == 1.0",
+      "inputs": {
+        "amount": 1
+      },
+      "python": "error",
+      "javascript": true,
+      "write_instead": "double(amount) == 1.0"
+    },
+    {
+      "name": "equality of an integer and a whole-valued double input",
+      "when": "a == b",
+      "inputs": {
+        "a": 43,
+        "b": 43.0
+      },
+      "python": "error",
+      "javascript": true,
+      "lint_expected": false
+    },
+    {
+      "name": "ordering of an integer and a fractional double input",
+      "when": "a < b",
+      "inputs": {
+        "a": 43,
+        "b": 43.3
+      },
+      "python": "error",
+      "javascript": true,
+      "lint_expected": false
+    },
+    {
+      "name": "boolean false compared with numeric zero",
+      "when": "a == b",
+      "inputs": {
+        "a": false,
+        "b": 0
+      },
+      "python": true,
+      "javascript": false,
+      "lint_expected": false
+    },
+    {
+      "name": "string numeric text compared with an integer",
+      "when": "a == b",
+      "inputs": {
+        "a": "1",
+        "b": 1
+      },
+      "python": "error",
+      "javascript": false,
+      "lint_expected": false
+    },
+    {
+      "name": "an integer compared with null",
+      "when": "a != null",
+      "inputs": {
+        "a": 0
+      },
+      "python": "error",
+      "javascript": true,
+      "lint_expected": false
+    },
+    {
+      "name": "regular expression dot matches a supplementary Unicode code point",
+      "when": "text.matches('^.$')",
+      "inputs": {
+        "text": "😀"
+      },
+      "python": true,
+      "javascript": false,
+      "lint_expected": false
+    },
+    {
+      "name": "negative list index",
+      "when": "flags[-1] == 'vip'",
+      "inputs": {
+        "flags": [
+          "vip",
+          "new"
+        ]
+      },
+      "python": false,
+      "javascript": "error",
+      "lint_expected": false
+    },
+    {
+      "name": "integer membership in a list with a whole-valued double",
+      "when": "1 in flags",
+      "inputs": {
+        "flags": [
+          1.0,
+          "1"
+        ]
+      },
+      "python": "error",
+      "javascript": true,
+      "lint_expected": false
     }
   ]
 }
