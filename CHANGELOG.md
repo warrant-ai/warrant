@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The OpenAI Agents SDK had no Warrant adapter.** Local Python function tools can now use the same decision mapping, pre-execution mandate gate, post-call outcome recording, and per-run evidence used by the other adapters. Host approvals and guardrails are retained, and a tool failure is recorded without its exception text. Install `warrantai[openai-agents,policy]`.
+
 - **Structured `verdict_reason` on policy verdicts** ([#22](https://github.com/warrant-ai/warrant/issues/22)). `Verdict` gains `verdict_reason` (`verdictReason` in JavaScript): `clause_matched`, `default_applied`, or `unevaluable` when a clause could not be evaluated or did not return a boolean and the fail mode applied. It is written to the record as the optional `mandate.verdict_reason`, and returned by the MCP `check_mandate` tool, in both SDKs. `flagged` and the free-text `reason` are unchanged. ADR 0.2 section 3.1 defines the field and says a strict receiver can treat `unevaluable` with a fail-open `allow` as not evaluable. Reported by Xinghua Zhao (LGD).
 
 ## 0.11.0 (2026-10-13)

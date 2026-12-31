@@ -268,3 +268,234 @@ def test_claude_a_failed_tool_is_a_failed_decision_without_the_error_text(ledger
     assert "ABCDE1234F" not in str(failed)
     with pytest.raises(ValueError, match="on_escalate"):
         _claude(w, on_escalate="interrupt")
+
+
+# -- OpenAI Agents SDK -----------------------------------------------------------
+
+
+def _openai(w, **tool_options):
+    pytest.importorskip("agents")
+    from warrant.adapters.openai_agents import WarrantToolGuard
+    from agents import set_tracing_disabled
+
+    set_tracing_disabled(True)
+    guard = WarrantToolGuard(w, {"approve_loan": APPROVE})
+    ran = []
+
+    @guard.tool(**tool_options)
+    async def approve_loan(loan_id: str, amount: int, bureau_score: int, foir: float) -> str:
+        """Approve a loan."""
+        from warrant.client import current_decision
+        assert current_decision() is None, "the application tool runs outside Warrant's decision scope"
+        ran.append(loan_id)
+        if loan_id == "LN-ERR":
+            raise RuntimeError("core banking timeout for PAN ABCDE1234F")
+        return f"approved {loan_id}"
+
+    @guard.tool
+    def bureau_pull(loan_id: str) -> dict:
+        """Pull the bureau report."""
+        return {"loan_id": loan_id, "score": 748}
+
+    return (approve_loan, bureau_pull), ran
+
+
+def _openai_run(tools, turns, context=None):
+    from agents import Agent, RunConfig, Runner
+    from agents.testing import ScriptedModel, assistant_message, function_call
+
+    model = ScriptedModel([[function_call(name, args, call_id=call_id)] for name, args, call_id in turns] + [[assistant_message("done")]])
+    agent = Agent(name="credit-agent", model=model, tools=list(tools))
+    return asyncio.run(Runner.run(agent, "test", context=context, run_config=RunConfig(tracing_disabled=True)))
+
+
+def test_openai_agents_allows_and_records_only_current_run_evidence(ledger):
+    w, records = ledger
+    tools, ran = _openai(w)
+    context = {}
+    _openai_run(tools, [("bureau_pull", {"loan_id": "LN-9"}, "previous")], context)
+    _openai_run(tools, [("bureau_pull", {"loan_id": "LN-1"}, "lookup"), ("approve_loan", GOOD, "approve")], context)
+    assert ran == ["LN-1"]
+    (decision,) = records()
+    assert decision["decision"] == {"class": "credit.approve", "action": "approve", "subject": "LN-1", "status": "acted"}
+    assert decision["mandate"]["clause"] == "4.2" and decision["cost"]["cost_centre"] == "retail-lending"
+    assert [e["name"] for e in decision["evidence"]] == ["bureau_pull", "approve_loan.result"]
+    assert decision["evidence"][0]["uri"] == "tool://bureau_pull#lookup"
+    assert all(r.ok for r in verify_records([decision]))
+
+
+def test_openai_agents_blocks_deny_escalate_unreadable_and_retry(ledger):
+    w, records = ledger
+    tools, ran = _openai(w)
+    unreadable = {**GOOD, "loan_id": ""}
+    result = _openai_run(tools, [("approve_loan", WEAK, "deny"), ("approve_loan", WEAK, "retry"),
+                                 ("approve_loan", BIG, "escalate"), ("approve_loan", unreadable, "invalid")])
+    assert ran == []
+    from agents.items import ToolCallOutputItem
+    outputs = [str(item.output) for item in result.new_items if isinstance(item, ToolCallOutputItem)]
+    assert len(outputs) == 4
+    assert "Do not retry" in outputs[0] and "Do not retry" in outputs[1]
+    assert "requires a human" in outputs[2] and "could not read the decision" in outputs[3]
+    decisions = records()
+    assert [(d["decision"]["subject"], d["decision"]["status"], d["mandate"]["result"]) for d in decisions] == [
+        ("LN-3", "withheld", "deny"), ("LN-3", "withheld", "deny"), ("LN-2", "withheld", "escalate")]
+    assert decisions[-1]["human"] == {"required": True}
+
+
+def test_openai_agents_records_failure_before_sdk_converts_error(ledger):
+    w, records = ledger
+    tools, ran = _openai(w)
+    _openai_run(tools, [("approve_loan", {**GOOD, "loan_id": "LN-ERR"}, "fail")])
+    assert ran == ["LN-ERR"]
+    (failed,) = records()
+    assert failed["decision"]["status"] == "failed"
+    assert failed["decision"]["summary"] == "ToolCallFailed raised before the action completed"
+    assert "ABCDE1234F" not in str(failed)
+
+
+def test_openai_agents_preserves_host_guardrails(ledger):
+    pytest.importorskip("agents")
+    from agents import ToolGuardrailFunctionOutput, ToolInputGuardrail
+    w, records = ledger
+
+    def host_blocks(data):
+        return ToolGuardrailFunctionOutput.reject_content("host said no")
+
+    host = ToolInputGuardrail(host_blocks)
+    tools, ran = _openai(w, tool_input_guardrails=[host])
+    assert tools[0].tool_input_guardrails[0] is host
+    _openai_run(tools, [("approve_loan", GOOD, "approve")])
+    assert ran == [] and records() == []
+
+
+def test_openai_agents_host_approval_never_overrides_warrant(ledger):
+    pytest.importorskip("agents")
+    from agents import Agent, RunConfig, Runner
+    from agents.testing import ScriptedModel, assistant_message, function_call
+
+    w, records = ledger
+    tools, ran = _openai(w, needs_approval=True)
+    assert tools[0].needs_approval is True
+
+    async def one(args, call_id, approve):
+        model = ScriptedModel([[function_call("approve_loan", args, call_id=call_id)], [assistant_message("done")]])
+        agent = Agent(name="credit-agent", model=model, tools=list(tools))
+        config = RunConfig(tracing_disabled=True)
+        result = await Runner.run(agent, "test", run_config=config)
+        (pending,) = result.interruptions
+        assert ran == []
+        state = result.to_state()
+        if approve:
+            state.approve(pending)
+        else:
+            state.reject(pending)
+        await Runner.run(agent, state, run_config=config)
+
+    asyncio.run(one(GOOD, "rejected", False))
+    assert ran == [] and records() == []
+    asyncio.run(one(WEAK, "approved-by-host", True))
+    assert ran == []
+    (denied,) = records()
+    assert denied["decision"]["status"] == "withheld" and denied["mandate"]["result"] == "deny"
+
+
+def test_openai_agents_guardrail_blocks_same_invocation_after_retry(ledger):
+    pytest.importorskip("agents")
+    import json
+    from agents import Agent, ToolInputGuardrailData
+    from agents.tool_context import ToolContext
+
+    w, records = ledger
+    tools, ran = _openai(w)
+    approve = tools[0]
+    context = ToolContext(context=None, tool_name=approve.name, tool_arguments=json.dumps(WEAK), tool_call_id="same")
+    data = ToolInputGuardrailData(context=context, agent=Agent(name="test", tools=[approve]))
+    guardrail = approve.tool_input_guardrails[-1]
+    async def attempt():
+        denied = await guardrail.run(data)
+        assert denied.behavior["type"] == "reject_content"
+        # Even if a framework mistakenly retries the same call with a changed
+        # payload, both the guardrail and the wrapped callable refuse it.
+        context.tool_arguments = json.dumps(GOOD)
+        retry = await guardrail.run(data)
+        assert retry.behavior["type"] == "reject_content"
+        result = await approve.on_invoke_tool(context, context.tool_arguments)
+        assert "Do not retry" in result
+
+    asyncio.run(attempt())
+    assert ran == []
+    (denied,) = records()
+    assert denied["decision"]["subject"] == "LN-3" and denied["decision"]["status"] == "withheld"
+
+
+def test_openai_agents_context_parameter_sync_and_raw_schema(ledger):
+    pytest.importorskip("agents")
+    from agents.tool_context import ToolContext
+    from warrant.adapters.openai_agents import WarrantToolGuard
+
+    w, records = ledger
+    guard = WarrantToolGuard(w, {"named_tool": APPROVE})
+    seen = []
+
+    @guard.tool(name_override="named_tool", failure_error_function=None)
+    def tool_with_context(ctx: ToolContext, loan_id: str, amount: int, bureau_score: int, foir: float) -> str:
+        """A tool with an SDK context."""
+        seen.append((ctx.context, loan_id))
+        return "ok"
+
+    assert set(tool_with_context.params_json_schema["properties"]) == set(GOOD)
+    application_context = {"name": "test"}
+    _openai_run([tool_with_context], [("named_tool", GOOD, "call1")], application_context)
+    assert seen == [(application_context, "LN-1")]
+    (recorded,) = records()
+    assert recorded["decision"]["status"] == "acted"
+
+
+def test_openai_agents_preserves_custom_and_disabled_failure_handling(ledger):
+    pytest.importorskip("agents")
+    from agents.items import ToolCallOutputItem
+    w, records = ledger
+
+    def custom(_context, error):
+        assert isinstance(error, RuntimeError)
+        return "host error formatter"
+
+    tools, ran = _openai(w, failure_error_function=custom)
+    args = {**GOOD, "loan_id": "LN-ERR"}
+    result = _openai_run(tools, [("approve_loan", args, "fail1")])
+    assert [item.output for item in result.new_items if isinstance(item, ToolCallOutputItem)] == ["host error formatter"]
+    assert ran == ["LN-ERR"]
+    tools, ran = _openai(w, failure_error_function=None)
+    from agents.exceptions import UserError
+    with pytest.raises(UserError, match="core banking timeout") as error:
+        _openai_run(tools, [("approve_loan", args, "fail2")])
+    assert isinstance(error.value.__cause__, RuntimeError), "the SDK preserves its normal unhandled-error path"
+    assert ran == ["LN-ERR"]
+    assert [r["decision"]["status"] for r in records()] == ["failed", "failed"]
+    assert "ABCDE1234F" not in str(records())
+
+
+def test_openai_agents_concurrent_runs_keep_evidence_separate(ledger):
+    pytest.importorskip("agents")
+    from agents import Agent, RunConfig, Runner
+    from agents.testing import ScriptedModel, assistant_message, function_call
+    w, records = ledger
+    tools, ran = _openai(w)
+    context = {}
+
+    async def run(loan, call_id):
+        model = ScriptedModel([[function_call("bureau_pull", {"loan_id": loan}, call_id=call_id)],
+                              [function_call("approve_loan", {**GOOD, "loan_id": loan}, call_id="decision")],
+                              [assistant_message("done")]])
+        return await Runner.run(Agent(name="credit-agent", model=model, tools=list(tools)), "test", context=context,
+                                run_config=RunConfig(tracing_disabled=True))
+
+    async def both():
+        await asyncio.gather(run("LN-A", "lookup-A"), run("LN-B", "lookup-B"))
+
+    asyncio.run(both())
+    assert sorted(ran) == ["LN-A", "LN-B"]
+    by_subject = {d["decision"]["subject"]: d for d in records()}
+    assert by_subject["LN-A"]["evidence"][0]["uri"] == "tool://bureau_pull#lookup-A"
+    assert by_subject["LN-B"]["evidence"][0]["uri"] == "tool://bureau_pull#lookup-B"
+    assert all(len(d["evidence"]) == 2 for d in by_subject.values())
